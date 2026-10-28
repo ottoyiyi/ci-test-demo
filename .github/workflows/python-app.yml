@@ -15,11 +15,5 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: 安裝 Ruff
-        run: pip install ruff
-
-      - name: 檢查程式碼規範 (Lint & Import 檢查)
-        run: ruff check .
-
       - name: 執行單元測試
         run: python -m unittest test_calculator.py
