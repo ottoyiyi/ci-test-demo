@@ -1,4 +1,4 @@
-name: Python 自動測試與程式碼檢查
+name: Python Autotest
 
 on: [push]
 
