@@ -1,0 +1,34 @@
+services:
+  web:
+    build: .
+    ports:
+      - "5000:5000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000')"]
+      interval: 2s
+      timeout: 2s
+      retries: 10
+      start_period: 5s
+
+  bombadil:
+    image: antithesishq/bombadil:0.7.10
+    network_mode: "service:web"
+    depends_on:
+      web:
+        condition: service_healthy
+    user: "0:0"
+    working_dir: /tmp
+    environment:
+      - HOME=/tmp
+    shm_size: "1gb"
+    volumes:
+      - ./bombadil-out:/out
+    command: >
+      browser test
+      --headless
+      --no-sandbox
+      --instrument-javascript ""
+      --time-limit 30s
+      --output-path /out/result
+      --output-path-overwrite
+      http://localhost:5000

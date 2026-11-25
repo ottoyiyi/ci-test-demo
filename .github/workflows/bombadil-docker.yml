@@ -1,0 +1,36 @@
+name: Bombadil Browser Test (Docker)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  bombadil-docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Prepare output directory
+        run: mkdir -p bombadil-out
+
+      - name: Run Bombadil tests with Docker Compose
+        run: docker compose up --build --abort-on-container-exit --exit-code-from bombadil
+
+      - name: Fix output permissions
+        if: always()
+        run: sudo chmod -R a+rX bombadil-out
+
+      - name: Upload Bombadil results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bombadil-docker-result
+          path: bombadil-out/
+          retention-days: 7
+          if-no-files-found: warn
+
+      - name: Tear down Docker Compose
+        if: always()
+        run: docker compose down -v

@@ -1,0 +1,62 @@
+name: Bombadil Browser Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  bombadil:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Start Flask app
+        run: |
+          python app.py > flask.log 2>&1 &
+          for i in $(seq 1 20); do
+            if curl -sf http://localhost:5000 > /dev/null; then
+              echo "Flask server is ready"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "Flask server failed to start:"
+          cat flask.log
+          exit 1
+
+      - name: Run Bombadil tests
+        uses: antithesishq/bombadil-action@v3
+        with:
+          driver: browser
+          origin: http://localhost:5000
+          version: "0.7.10"
+          time-limit: 30s
+          exit-on-violation: true
+          output-path: bombadil-out/result
+          output-path-overwrite: true
+
+      - name: Upload Bombadil results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bombadil-result
+          path: |
+            bombadil-out/
+            flask.log
+          retention-days: 7
+          if-no-files-found: warn
