@@ -1,6 +1,9 @@
 .git
+.tmp
 .venv
 __pycache__
 *.pyc
 *.db
-bombadil-out
+*.log
+node_modules
+dist

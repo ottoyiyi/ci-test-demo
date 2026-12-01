@@ -1,5 +1,7 @@
-
+.tmp/
 .venv/
 __pycache__/
 *.db
-bombadil-out/
+*.log
+node_modules/
+frontend/dist/

@@ -1,10 +1,24 @@
 services:
-  web:
-    build: .
+  backend:
+    build: ./backend
     ports:
-      - "5000:5000"
+      - "8000:8000"
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000')"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health')"]
+      interval: 2s
+      timeout: 2s
+      retries: 10
+      start_period: 5s
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "5173:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:80"]
       interval: 2s
       timeout: 2s
       retries: 10
@@ -12,9 +26,9 @@ services:
 
   bombadil:
     image: antithesishq/bombadil:0.7.10
-    network_mode: "service:web"
+    network_mode: "service:frontend"
     depends_on:
-      web:
+      frontend:
         condition: service_healthy
     user: "0:0"
     working_dir: /tmp
@@ -22,7 +36,7 @@ services:
       - HOME=/tmp
     shm_size: "1gb"
     volumes:
-      - ./bombadil-out:/out
+      - ./.tmp/bombadil-out:/out
     command: >
       browser test
       --headless
@@ -31,4 +45,4 @@ services:
       --time-limit 30s
       --output-path /out/result
       --output-path-overwrite
-      http://localhost:5000
+      http://localhost:80

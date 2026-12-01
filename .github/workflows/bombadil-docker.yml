@@ -13,21 +13,21 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Prepare output directory
-        run: mkdir -p bombadil-out
+        run: mkdir -p .tmp/bombadil-out
 
       - name: Run Bombadil tests with Docker Compose
         run: docker compose up --build --abort-on-container-exit --exit-code-from bombadil
 
       - name: Fix output permissions
         if: always()
-        run: sudo chmod -R a+rX bombadil-out
+        run: sudo chmod -R a+rX .tmp/bombadil-out
 
       - name: Upload Bombadil results
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: bombadil-docker-result
-          path: bombadil-out/
+          path: .tmp/bombadil-out/
           retention-days: 7
           if-no-files-found: warn
 
