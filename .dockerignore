@@ -1,9 +1,14 @@
 .git
+.github
 .tmp
 .venv
 __pycache__
-*.pyc
+*.py[cod]
 *.db
 *.log
-node_modules
-dist
+.env
+outputs
+SPEC.md
+frontend/node_modules
+frontend/dist
+.pytest_cache

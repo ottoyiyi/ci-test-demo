@@ -1,0 +1,7 @@
+sqlalchemy[asyncio]==2.0.38
+asyncpg==0.30.0
+pydantic==2.10.6
+pydantic-settings==2.7.1
+redis==5.2.1
+arq==0.26.3
+aiofiles==24.1.0

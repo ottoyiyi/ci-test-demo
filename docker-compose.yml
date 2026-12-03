@@ -1,48 +1,87 @@
 services:
-  backend:
-    build: ./backend
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-crawler}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-crawler_secret}
+      POSTGRES_DB: ${POSTGRES_DB:-crawler_db}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-crawler} -d $${POSTGRES_DB:-crawler_db}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 3s
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+    restart: unless-stopped
     ports:
-      - "8000:8000"
+      - "${WEB_PORT:-8000}:8000"
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://crawler:crawler_secret@db:5432/crawler_db}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      OUTPUT_DIR: ${OUTPUT_DIR:-/app/outputs}
+      MAX_URLS_PER_TASK: ${MAX_URLS_PER_TASK:-50}
+      FILE_RETENTION_HOURS: ${FILE_RETENTION_HOURS:-24}
+    volumes:
+      - crawler_outputs:/app/outputs:ro
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health')"]
-      interval: 2s
-      timeout: 2s
+      interval: 5s
+      timeout: 3s
       retries: 10
       start_period: 5s
 
-  frontend:
-    build: ./frontend
-    ports:
-      - "5173:80"
-    depends_on:
-      backend:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:80"]
-      interval: 2s
-      timeout: 2s
-      retries: 10
-      start_period: 5s
-
-  bombadil:
-    image: antithesishq/bombadil:0.7.10
-    network_mode: "service:frontend"
-    depends_on:
-      frontend:
-        condition: service_healthy
-    user: "0:0"
-    working_dir: /tmp
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+    restart: unless-stopped
+    init: true
+    shm_size: "2gb"
     environment:
-      - HOME=/tmp
-    shm_size: "1gb"
+      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://crawler:crawler_secret@db:5432/crawler_db}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      OUTPUT_DIR: ${OUTPUT_DIR:-/app/outputs}
+      MAX_URLS_PER_TASK: ${MAX_URLS_PER_TASK:-50}
+      MAX_CONCURRENT_PAGES: ${MAX_CONCURRENT_PAGES:-5}
+      WORKER_CONCURRENT_TASKS: ${WORKER_CONCURRENT_TASKS:-1}
+      PAGE_TIMEOUT_MS: ${PAGE_TIMEOUT_MS:-15000}
+      TASK_TIMEOUT_SECONDS: ${TASK_TIMEOUT_SECONDS:-1800}
+      BROWSER_RECYCLE_AFTER_TASKS: ${BROWSER_RECYCLE_AFTER_TASKS:-30}
+      FILE_RETENTION_HOURS: ${FILE_RETENTION_HOURS:-24}
     volumes:
-      - ./.tmp/bombadil-out:/out
-    command: >
-      browser test
-      --headless
-      --no-sandbox
-      --instrument-javascript ""
-      --time-limit 30s
-      --output-path /out/result
-      --output-path-overwrite
-      http://localhost:80
+      - crawler_outputs:/app/outputs
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
+  redis_data:
+  crawler_outputs:
