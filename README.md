@@ -56,7 +56,7 @@
 
 ### 5. 安全防護與自動化測試驗證
 - **雙層抗 SSRF**：於 API 提交與瀏覽器請求攔截層雙重阻擋非 `http/https`、本機與私有網段（含 IPv6 Loopback 與轉址攻擊）。
-- **自動化 CI 管線**：GitHub Actions 整合記憶體內單元測試（`SQLite :memory:` + `FakeArqPool`）、Bombadil UI 自動化驗證與 JMeter 壓力測試；完整架構設計規格亦保存於 [docs/SPEC.md](docs/SPEC.md)。
+- **自動化 CI 管線**：GitHub Actions 整合記憶體內單元測試（`SQLite :memory:` + `FakeArqPool`）、Bombadil UI 自動化驗證與 JMeter 壓力測試。
 
 ---
 
