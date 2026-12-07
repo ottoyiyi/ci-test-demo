@@ -27,11 +27,10 @@
 - **輕量 Web API 層**：`web` 容器使用無瀏覽器的 `python:3.11-slim`，只負責驗證請求、派發任務、串流下載與提供查詢 API，**完全不執行耗時的瀏覽器或背景計算**，確保高併發下前端操作依然流暢不卡頓。
 - **跨容器即時推播（Redis Pub/Sub → SSE）**：當 Worker 或 API 更新 PostgreSQL / Redis 時，透過 Redis `events:updates` 頻道廣播，由 Web 的單一背景訂閱者扇出（Fan-out）至 `GET /api/events`（Server-Sent Events）。前端全分頁僅共用一條 `EventSource` 連線，資料寫入瞬間自動刷新 K 線圖、最新價格與任務進度（斷線時自動退回輪詢備援）。
 
-### 2. 可自訂、可水平擴充的 Worker 算力層
-- **雙模式任務範本**：
-  - **事件驅動佇列任務（ARQ + Redis）**：由前端動態派發、Worker 消費執行（目前示範為多網址 Playwright 瀏覽器任務，可任意替換為表單操作、自動化流程或資料處理）。
-  - **定時背景排程（搭配 Redis 分散式鎖）**：透過 `SET ... NX EX` 確保多 Worker 同時運行時每分鐘僅由單一節點執行抓取（目前示範為公開交易所 BTC/USD 1 分鐘 K 線與 Hacker News 熱門榜）。
-- **無狀態水平擴充**：支援 `docker compose up -d --scale worker=N` 動態增減 Worker 數量，不需重啟 Web 或資料庫；每個 Worker 透過 Redis 心跳自動回報存活，前端頂部即時顯示目前「線上 Worker 台數」。
+### 2. 可自訂的背景執行層與水平擴充架構
+- **任務佇列消費（ARQ + Redis Pull 模式）**：專責處理使用者派發的長耗時瀏覽器任務（目前示範為批次網頁擷取，可自由替換為自動化操作或資料處理）。各節點依 `WORKER_CONCURRENT_TASKS` 上限主動領取任務，滿載時其餘任務留在 Redis 排隊，避免過載。
+- **獨立定時排程（不佔用佇列配額）**：每分鐘抓取公開交易所 BTC/USD 1 分鐘 K 線與 Hacker News 熱門榜，與佇列任務分開執行避免互相阻塞，並透過 Redis 分散式鎖（`SET ... NX EX`）確保多節點運行時不會重複抓取；亦預留環境變數開關（`BTC_FEED_ENABLED` / `HN_FEED_ENABLED`），日後可直接拆成獨立排程容器。
+- **水平擴充（Scale-Out）與線上節點監控**：可隨時透過 `docker compose up -d --scale worker=N` 增減執行節點（無須重啟 Web 與資料庫），並由各節點定期寫入 Redis 心跳，在前端頂部即時顯示目前在線節點數。
 
 ### 3. 雙態即時取消與長時運行穩定控管
 - **排隊中 (`PENDING`) 與執行中 (`RUNNING`) 皆可即時取消**：
