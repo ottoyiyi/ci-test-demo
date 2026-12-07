@@ -32,6 +32,60 @@ export interface TaskListResponse {
   has_active: boolean;
 }
 
+export interface HnStoryItem {
+  rank: number;
+  story_id: string;
+  title: string;
+  url: string;
+  points: number;
+  comments_count: number;
+  author?: string | null;
+}
+
+export interface HnFeedResponse {
+  source: string;
+  batch_version: number;
+  fetched_at?: string | null;
+  refresh_interval_seconds: number;
+  count: number;
+  items: HnStoryItem[];
+}
+
+export interface BtcCandleItem {
+  candle_time: string;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+  exchange: string;
+  fetched_at: string;
+}
+
+export interface BtcLatestResponse {
+  symbol: string;
+  price?: number | null;
+  open?: number | null;
+  high?: number | null;
+  low?: number | null;
+  volume?: number | null;
+  candle_time?: string | null;
+  fetched_at?: string | null;
+  exchange?: string | null;
+  source: string;
+  refresh_interval_seconds: number;
+}
+
+export interface BtcCandlesResponse {
+  symbol: string;
+  source: string;
+  exchange?: string | null;
+  fetched_at?: string | null;
+  refresh_interval_seconds: number;
+  count: number;
+  candles: BtcCandleItem[];
+}
+
 export const ACTIVE_STATUSES: ReadonlySet<TaskStatus> = new Set([
   'PENDING',
   'RUNNING',

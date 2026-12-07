@@ -2,10 +2,18 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   cancelCrawlerTask,
   createCrawlerTask,
+  fetchHnFeed,
   fetchTasks,
   getTaskDownloadUrl,
 } from './api';
-import { ACTIVE_STATUSES, type CrawlerTask, type TaskStatus } from './types';
+import {
+  ACTIVE_STATUSES,
+  type CrawlerTask,
+  type HnFeedResponse,
+  type TaskStatus,
+} from './types';
+import { BtcPanel } from './BtcPanel';
+import { subscribeServerEvents, useSseConnected } from './events';
 import './App.css';
 
 interface UrlField {
@@ -50,6 +58,13 @@ export function App() {
   const [cancellingIds, setCancellingIds] = useState<Set<string>>(new Set());
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
 
+  const [hnUseCache, setHnUseCache] = useState(false);
+  const [hnFeed, setHnFeed] = useState<HnFeedResponse | null>(null);
+  const [loadingHn, setLoadingHn] = useState(true);
+  const [hnError, setHnError] = useState<string | null>(null);
+
+  const sseConnected = useSseConnected();
+
   const hasActiveTasks = useMemo(
     () => tasks.some((t) => ACTIVE_STATUSES.has(t.status)),
     [tasks],
@@ -84,9 +99,40 @@ export function App() {
     void loadTasks();
   }, [loadTasks]);
 
-  // 條件式輪詢 (Conditional Polling)：僅當畫面存在 PENDING / RUNNING / CANCELLING 任務時每 2.5 秒輪詢
+  const loadHnFeed = useCallback(async (useCacheFlag: boolean) => {
+    setLoadingHn(true);
+    try {
+      const data = await fetchHnFeed(useCacheFlag);
+      setHnFeed(data);
+      setHnError(null);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setHnError(`無法取得 Hacker News 榜單：${msg}`);
+    } finally {
+      setLoadingHn(false);
+    }
+  }, []);
+
   useEffect(() => {
-    if (!hasActiveTasks) {
+    void loadHnFeed(hnUseCache);
+    return subscribeServerEvents((event) => {
+      if (event.type === 'hn') {
+        void loadHnFeed(hnUseCache);
+      }
+    });
+  }, [hnUseCache, loadHnFeed]);
+
+  // 訂閱 SSE 即時任務狀態更新；僅在 SSE 斷線且有活躍任務時退回 2.5 秒輪詢備援
+  useEffect(() => {
+    return subscribeServerEvents((event) => {
+      if (event.type === 'task') {
+        void loadTasks();
+      }
+    });
+  }, [loadTasks]);
+
+  useEffect(() => {
+    if (!hasActiveTasks || sseConnected) {
       return undefined;
     }
     const timer = window.setInterval(() => {
@@ -95,7 +141,7 @@ export function App() {
     return () => {
       window.clearInterval(timer);
     };
-  }, [hasActiveTasks, loadTasks]);
+  }, [hasActiveTasks, sseConnected, loadTasks]);
 
   const handleAddField = () => {
     const key = nextKeyRef.current++;
@@ -221,16 +267,20 @@ export function App() {
         <div className="polling-indicator">
           <span
             className={
-              hasActiveTasks ? 'status-dot active' : 'status-dot idle'
+              sseConnected || hasActiveTasks ? 'status-dot active' : 'status-dot idle'
             }
           />
           <span>
-            {hasActiveTasks
-              ? '自動輪詢更新中（每 2.5 秒）'
-              : '無進行中任務（已自動停止輪詢）'}
+            {sseConnected
+              ? 'SSE 即時推播已連線（SQL / Redis 更新自動同步）'
+              : hasActiveTasks
+                ? 'SSE 重連中 · 暫以每 2.5 秒輪詢備援'
+                : 'SSE 連線中…'}
           </span>
         </div>
       </header>
+
+      <BtcPanel />
 
       <section className="card">
         <div className="card-title-row">
@@ -430,6 +480,76 @@ export function App() {
               );
             })}
           </div>
+        )}
+      </section>
+
+      <section className="card">
+        <div className="card-title-row">
+          <div>
+            <h2>Hacker News 即時熱門榜（每 60 秒 Worker 自動刷新）</h2>
+            <p className="hint-text hn-subhint">
+              JMeter 壓測端點：
+              <code>/api/feed/hn?use_cache={hnUseCache ? 'true' : 'false'}</code>
+              {hnFeed && (
+                <>
+                  {' · '}資料來源：<strong>{hnFeed.source}</strong>
+                  {' · '}批次版本：<strong>v{hnFeed.batch_version}</strong>
+                  {hnFeed.fetched_at && (
+                    <> · 最後刷新：{formatDateTime(hnFeed.fetched_at)}</>
+                  )}
+                </>
+              )}
+            </p>
+          </div>
+          <div className="task-actions">
+            <button
+              type="button"
+              className={hnUseCache ? 'btn btn-ghost btn-sm' : 'btn btn-primary btn-sm'}
+              onClick={() => setHnUseCache(false)}
+            >
+              直擊 PostgreSQL
+            </button>
+            <button
+              type="button"
+              className={hnUseCache ? 'btn btn-primary btn-sm' : 'btn btn-ghost btn-sm'}
+              onClick={() => setHnUseCache(true)}
+            >
+              經過 Redis 快取
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => void loadHnFeed(hnUseCache)}
+            >
+              重新讀取
+            </button>
+          </div>
+        </div>
+
+        {hnError && <div className="alert alert-error">{hnError}</div>}
+
+        {loadingHn && !hnFeed ? (
+          <div className="empty-state">讀取即時榜單中…</div>
+        ) : !hnFeed || hnFeed.items.length === 0 ? (
+          <div className="empty-state">
+            Worker 正在進行首次 Hacker News 抓取（約需數秒），請稍後點擊「重新讀取」。
+          </div>
+        ) : (
+          <ol className="hn-list">
+            {hnFeed.items.slice(0, 10).map((item) => (
+              <li key={item.rank} className="hn-item">
+                <span className="hn-rank">#{item.rank}</span>
+                <div className="hn-body">
+                  <div className="hn-title">{item.title}</div>
+                  <div className="hn-meta">
+                    <span>▲ {item.points} pts</span>
+                    <span>· {item.comments_count} comments</span>
+                    {item.author && <span>· by {item.author}</span>}
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ol>
         )}
       </section>
     </main>

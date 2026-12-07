@@ -163,6 +163,7 @@ docker compose up -d --scale worker=1
 | `GET` | `/api/tasks/{task_id}` | 查詢單一任務狀態與各網址個別執行明細 |
 | `POST` | `/api/tasks/{task_id}/cancel` | 觸發雙態取消（`PENDING` 原子取消 / `RUNNING` 發送 Pub/Sub 主動中斷） |
 | `GET` | `/api/tasks/{task_id}/download` | 以 `FileResponse` 串流分塊下載已完成或部分成功任務之 UTF-8 `.txt` 輸出檔 |
+| `GET` | `/api/feed/hn` | 讀取每分鐘自動刷新的 Hacker News 熱門榜（支援 `?use_cache=false/true` 對照壓測 PostgreSQL 與 Redis 快取） |
 | `GET` | `/api/health` | 檢查 PostgreSQL 與 Redis 連線健康狀態 |
 
 ---
@@ -172,12 +173,14 @@ docker compose up -d --scale worker=1
 | 變數名稱 | 預設值 | 說明 |
 | :--- | :--- | :--- |
 | `WEB_PORT` | `8000` | Web 介面與 API 對外連接埠 |
+| `DB_POOL_SIZE` | `20` | PostgreSQL 非同步連線池常駐連線數 |
 | `MAX_URLS_PER_TASK` | `50` | 單次提交任務允許的最大網址數量 |
 | `MAX_CONCURRENT_PAGES` | `5` | 單一 Worker 共享 Chromium 同時開啟的最大分頁上限 |
 | `WORKER_CONCURRENT_TASKS` | `1` | 單一 Worker 容器同時從佇列領取的任務數 |
 | `PAGE_TIMEOUT_MS` | `15000` | 單一網頁載入逾時上限（毫秒） |
 | `BROWSER_RECYCLE_AFTER_TASKS` | `30` | 累計完成幾筆任務後於空檔自動回收重啟 Chromium |
 | `FILE_RETENTION_HOURS` | `24` | 共用 Volume 上 `.txt` 輸出檔保留時數（逾時自動刪除） |
+| `HN_REFRESH_INTERVAL_SECONDS` | `60` | Worker 背景自動刷新 Hacker News 榜單寫入 SQL 與 Redis 的週期秒數 |
 
 ---
 

@@ -1,4 +1,10 @@
-import type { CrawlerTask, TaskListResponse } from './types';
+import type {
+  BtcCandlesResponse,
+  BtcLatestResponse,
+  CrawlerTask,
+  HnFeedResponse,
+  TaskListResponse,
+} from './types';
 
 async function parseErrorDetail(res: Response): Promise<string> {
   try {
@@ -57,4 +63,40 @@ export async function cancelCrawlerTask(taskId: string): Promise<CrawlerTask> {
 
 export function getTaskDownloadUrl(taskId: string): string {
   return `/api/tasks/${encodeURIComponent(taskId)}/download`;
+}
+
+export async function fetchHnFeed(useCache: boolean): Promise<HnFeedResponse> {
+  const res = await fetch(`/api/feed/hn?use_cache=${useCache ? 'true' : 'false'}&limit=20`, {
+    headers: { Accept: 'application/json' },
+  });
+  if (!res.ok) {
+    throw new Error(await parseErrorDetail(res));
+  }
+  return (await res.json()) as HnFeedResponse;
+}
+
+export async function fetchBtcLatest(useCache: boolean): Promise<BtcLatestResponse> {
+  const res = await fetch(`/api/btc/latest?use_cache=${useCache ? 'true' : 'false'}`, {
+    headers: { Accept: 'application/json' },
+  });
+  if (!res.ok) {
+    throw new Error(await parseErrorDetail(res));
+  }
+  return (await res.json()) as BtcLatestResponse;
+}
+
+export async function fetchBtcCandles(
+  useCache: boolean,
+  limit = 60,
+): Promise<BtcCandlesResponse> {
+  const res = await fetch(
+    `/api/btc/candles?use_cache=${useCache ? 'true' : 'false'}&limit=${limit}`,
+    {
+      headers: { Accept: 'application/json' },
+    },
+  );
+  if (!res.ok) {
+    throw new Error(await parseErrorDetail(res));
+  }
+  return (await res.json()) as BtcCandlesResponse;
 }

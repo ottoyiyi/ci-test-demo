@@ -5,7 +5,9 @@ from pydantic import BaseModel, Field
 
 from app.models import (
     ACTIVE_TASK_STATUSES,
+    BtcCandle,
     DOWNLOADABLE_TASK_STATUSES,
+    HnStory,
     Task,
 )
 
@@ -37,6 +39,85 @@ class TaskResponse(BaseModel):
 class TaskListResponse(BaseModel):
     tasks: list[TaskResponse]
     has_active: bool
+
+
+class HnStoryItem(BaseModel):
+    rank: int
+    story_id: str
+    title: str
+    url: str
+    points: int
+    comments_count: int
+    author: str | None = None
+
+
+class HnFeedResponse(BaseModel):
+    source: str
+    batch_version: int
+    fetched_at: datetime | None = None
+    refresh_interval_seconds: int
+    count: int
+    items: list[HnStoryItem]
+
+
+def serialize_hn_story(row: HnStory) -> HnStoryItem:
+    return HnStoryItem(
+        rank=row.rank,
+        story_id=row.story_id,
+        title=row.title,
+        url=row.url,
+        points=row.points,
+        comments_count=row.comments_count,
+        author=row.author,
+    )
+
+
+class BtcCandleItem(BaseModel):
+    candle_time: datetime
+    open: float
+    high: float
+    low: float
+    close: float
+    volume: float
+    exchange: str
+    fetched_at: datetime
+
+
+class BtcLatestResponse(BaseModel):
+    symbol: str = "BTC/USD"
+    price: float | None = None
+    open: float | None = None
+    high: float | None = None
+    low: float | None = None
+    volume: float | None = None
+    candle_time: datetime | None = None
+    fetched_at: datetime | None = None
+    exchange: str | None = None
+    source: str
+    refresh_interval_seconds: int
+
+
+class BtcCandlesResponse(BaseModel):
+    symbol: str = "BTC/USD"
+    source: str
+    exchange: str | None = None
+    fetched_at: datetime | None = None
+    refresh_interval_seconds: int
+    count: int
+    candles: list[BtcCandleItem]
+
+
+def serialize_btc_candle(row: BtcCandle) -> BtcCandleItem:
+    return BtcCandleItem(
+        candle_time=row.bucket_time,
+        open=row.open,
+        high=row.high,
+        low=row.low,
+        close=row.close,
+        volume=row.volume,
+        exchange=row.exchange,
+        fetched_at=row.fetched_at,
+    )
 
 
 def is_safe_existing_output_file(file_path: str | None, output_dir: str) -> bool:

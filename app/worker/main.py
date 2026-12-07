@@ -13,6 +13,8 @@ from app.worker.browser import BrowserManager
 from app.worker.cancel_sub import ActiveTaskRegistry, cancel_subscriber_loop
 from app.worker.cleanup import maintenance_loop
 from app.worker.crawler import execute_crawl_task
+from app.worker.btc_feed import btc_feed_refresh_loop
+from app.worker.hn_feed import hn_feed_refresh_loop
 
 logging.basicConfig(
     level=logging.INFO,
@@ -66,6 +68,27 @@ async def startup(ctx: dict[str, Any]) -> None:
             stop_event=stop_event,
         )
     )
+    hn_feed_task: asyncio.Task[Any] | None = None
+    if settings.HN_FEED_ENABLED:
+        hn_feed_task = asyncio.create_task(
+            hn_feed_refresh_loop(
+                browser_mgr=browser_mgr,
+                redis=ctx["redis"],
+                worker_id=worker_id,
+                settings=settings,
+                stop_event=stop_event,
+            )
+        )
+    btc_feed_task: asyncio.Task[Any] | None = None
+    if settings.BTC_FEED_ENABLED:
+        btc_feed_task = asyncio.create_task(
+            btc_feed_refresh_loop(
+                redis=ctx["redis"],
+                worker_id=worker_id,
+                settings=settings,
+                stop_event=stop_event,
+            )
+        )
 
     ctx["worker_id"] = worker_id
     ctx["browser_mgr"] = browser_mgr
@@ -73,6 +96,8 @@ async def startup(ctx: dict[str, Any]) -> None:
     ctx["stop_event"] = stop_event
     ctx["cancel_sub_task"] = cancel_sub_task
     ctx["maint_task"] = maint_task
+    ctx["hn_feed_task"] = hn_feed_task
+    ctx["btc_feed_task"] = btc_feed_task
     logger.info(
         "Worker %s started (max_concurrent_pages=%d, worker_concurrent_tasks=%d, recycle_after=%d)",
         worker_id,
@@ -87,7 +112,7 @@ async def shutdown(ctx: dict[str, Any]) -> None:
     if stop_event is not None:
         stop_event.set()
 
-    for bg_key in ("cancel_sub_task", "maint_task"):
+    for bg_key in ("cancel_sub_task", "maint_task", "hn_feed_task", "btc_feed_task"):
         bg_task: asyncio.Task[Any] | None = ctx.get(bg_key)
         if bg_task is not None:
             bg_task.cancel()

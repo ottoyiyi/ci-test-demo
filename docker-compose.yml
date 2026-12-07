@@ -37,10 +37,18 @@ services:
       - "${WEB_PORT:-8000}:8000"
     environment:
       DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://crawler:crawler_secret@db:5432/crawler_db}
+      DB_POOL_SIZE: ${DB_POOL_SIZE:-20}
+      DB_MAX_OVERFLOW: ${DB_MAX_OVERFLOW:-30}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
       OUTPUT_DIR: ${OUTPUT_DIR:-/app/outputs}
       MAX_URLS_PER_TASK: ${MAX_URLS_PER_TASK:-50}
       FILE_RETENTION_HOURS: ${FILE_RETENTION_HOURS:-24}
+      HN_FEED_ENABLED: ${HN_FEED_ENABLED:-true}
+      HN_REFRESH_INTERVAL_SECONDS: ${HN_REFRESH_INTERVAL_SECONDS:-60}
+      HN_FEED_LIMIT: ${HN_FEED_LIMIT:-20}
+      BTC_FEED_ENABLED: ${BTC_FEED_ENABLED:-true}
+      BTC_REFRESH_INTERVAL_SECONDS: ${BTC_REFRESH_INTERVAL_SECONDS:-60}
+      BTC_CANDLES_LIMIT: ${BTC_CANDLES_LIMIT:-60}
     volumes:
       - crawler_outputs:/app/outputs:ro
     depends_on:
@@ -73,6 +81,12 @@ services:
       TASK_TIMEOUT_SECONDS: ${TASK_TIMEOUT_SECONDS:-1800}
       BROWSER_RECYCLE_AFTER_TASKS: ${BROWSER_RECYCLE_AFTER_TASKS:-30}
       FILE_RETENTION_HOURS: ${FILE_RETENTION_HOURS:-24}
+      HN_FEED_ENABLED: ${HN_FEED_ENABLED:-true}
+      HN_REFRESH_INTERVAL_SECONDS: ${HN_REFRESH_INTERVAL_SECONDS:-60}
+      HN_FEED_LIMIT: ${HN_FEED_LIMIT:-20}
+      BTC_FEED_ENABLED: ${BTC_FEED_ENABLED:-true}
+      BTC_REFRESH_INTERVAL_SECONDS: ${BTC_REFRESH_INTERVAL_SECONDS:-60}
+      BTC_CANDLES_LIMIT: ${BTC_CANDLES_LIMIT:-60}
     volumes:
       - crawler_outputs:/app/outputs
     depends_on:
@@ -80,6 +94,25 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+
+  jmeter:
+    profiles: ["jmeter"]
+    build:
+      context: ./jmeter
+      dockerfile: Dockerfile
+    environment:
+      TARGET_HOST: web
+      TARGET_PORT: "8000"
+      JMETER_THREADS: ${JMETER_THREADS:-100}
+      JMETER_RAMPUP: ${JMETER_RAMPUP:-15}
+      JMETER_DURATION: ${JMETER_DURATION:-30}
+    volumes:
+      - ./.tmp/jmeter:/results
+    depends_on:
+      web:
+        condition: service_healthy
+      worker:
+        condition: service_started
 
 volumes:
   postgres_data:

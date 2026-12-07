@@ -1,0 +1,77 @@
+name: JMeter Load Test (SQL vs Redis)
+
+on:
+  workflow_dispatch:
+    inputs:
+      threads:
+        description: "Concurrent users (threads)"
+        required: false
+        default: "100"
+      rampup:
+        description: "Ramp-up period (seconds)"
+        required: false
+        default: "15"
+      duration:
+        description: "Duration per test group (seconds)"
+        required: false
+        default: "30"
+
+jobs:
+  jmeter-benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Prepare output directory
+        run: mkdir -p .tmp/jmeter
+
+      - name: Start application stack (db, redis, web, worker)
+        run: docker compose up -d --build --wait db redis web worker
+
+      - name: Run JMeter benchmark (SQL vs Redis)
+        env:
+          JMETER_THREADS: ${{ inputs.threads || '100' }}
+          JMETER_RAMPUP: ${{ inputs.rampup || '15' }}
+          JMETER_DURATION: ${{ inputs.duration || '30' }}
+        run: docker compose --profile jmeter run --rm --build jmeter
+
+      - name: Publish summary to GitHub Step Summary
+        if: always()
+        run: |
+          if [ -f .tmp/jmeter/report/statistics.json ]; then
+            python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          with open(".tmp/jmeter/report/statistics.json", encoding="utf-8") as f:
+              stats = json.load(f)
+          print("### JMeter Benchmark Summary (SQL vs Redis)\n")
+          print("| Label | Samples | Avg (ms) | p95 (ms) | p99 (ms) | Max (ms) | Error % | Throughput (/s) |")
+          print("| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
+          for name, row in stats.items():
+              print(
+                  f"| {name} | {row.get('sampleCount', 0)} | "
+                  f"{row.get('meanResTime', 0):.1f} | {row.get('pct2ResTime', 0):.1f} | "
+                  f"{row.get('pct3ResTime', 0):.1f} | {row.get('maxResTime', 0):.1f} | "
+                  f"{row.get('errorPct', 0):.2f}% | {row.get('throughput', 0):.1f} |"
+              )
+          PY
+          fi
+
+      - name: Fix output permissions
+        if: always()
+        run: sudo chmod -R a+rX .tmp/jmeter
+
+      - name: Upload JMeter HTML Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jmeter-html-report
+          path: .tmp/jmeter/
+          retention-days: 7
+          if-no-files-found: warn
+
+      - name: Tear down Docker Compose
+        if: always()
+        run: docker compose --profile jmeter down -v

@@ -24,6 +24,7 @@ from app.database import get_session_factory
 from app.models import Task, TaskStatus, utc_now
 from app.redis_ops import (
     is_task_cancelled,
+    publish_update_event,
     refresh_task_lease,
     release_task_lease,
 )
@@ -283,6 +284,9 @@ async def execute_crawl_task(
         urls_state = [dict(item) for item in (task.urls_json or [])]
         total_urls = task.total_urls
 
+    with suppress(Exception):
+        await publish_update_event(redis, "task", task_id=task_id, status=TaskStatus.RUNNING.value)
+
     root_task = asyncio.current_task()
     assert root_task is not None
     handle = registry.register(task_id, root_task)
@@ -379,6 +383,8 @@ async def execute_crawl_task(
                         )
                     )
                     await progress_session.commit()
+                with suppress(Exception):
+                    await publish_update_event(redis, "task", task_id=task_id)
 
         for idx, entry in enumerate(urls_state):
             child = asyncio.create_task(_process_one(idx, entry))
@@ -431,6 +437,9 @@ async def execute_crawl_task(
             )
             await final_session.commit()
 
+        with suppress(Exception):
+            await publish_update_event(redis, "task", task_id=task_id, status=final_status)
+
         logger.info(
             "Task %s finished with status=%s (%d/%d succeeded, %d failed)",
             task_id,
@@ -478,6 +487,11 @@ async def execute_crawl_task(
             )
             await asyncio.shield(cancel_session.commit())
 
+        with suppress(Exception):
+            await asyncio.shield(
+                publish_update_event(redis, "task", task_id=task_id, status=TaskStatus.CANCELLED.value)
+            )
+
         logger.info("Task %s cancelled cleanly; all pages closed and temp files deleted.", task_id)
         return TaskStatus.CANCELLED.value
 
@@ -496,6 +510,8 @@ async def execute_crawl_task(
                 )
             )
             await err_session.commit()
+        with suppress(Exception):
+            await publish_update_event(redis, "task", task_id=task_id, status=TaskStatus.FAILED.value)
         return TaskStatus.FAILED.value
 
     finally:

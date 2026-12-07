@@ -9,6 +9,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.config import get_settings
 from app.database import close_db, init_db
+from app.web.events import UpdateBroadcaster
 from app.web.routes import router as api_router
 
 ROOT_DIR = Path(__file__).resolve().parent.parent.parent
@@ -30,9 +31,13 @@ async def lifespan(app: FastAPI):
     settings = get_settings()
     await init_db()
     app.state.arq_pool = await create_pool(settings.arq_redis_settings)
+    broadcaster = UpdateBroadcaster()
+    broadcaster.start(settings.REDIS_URL)
+    app.state.broadcaster = broadcaster
     try:
         yield
     finally:
+        await broadcaster.stop()
         pool = getattr(app.state, "arq_pool", None)
         if pool is not None:
             await pool.close(close_connection_pool=True)

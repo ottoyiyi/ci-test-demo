@@ -1,4 +1,4 @@
-import os
+from datetime import datetime, timezone
 from pathlib import Path
 import tempfile
 import unittest
@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from app.config import Settings, get_settings
 from app.database import get_db_session
-from app.models import Base, Task, TaskStatus
+from app.models import Base, BtcCandle, HnStory, Task, TaskStatus
 from app.web.main import create_app
 from app.web.routes import get_arq_pool
 
@@ -26,9 +26,20 @@ class FakeArqPool:
         self.enqueued.append((func_name, task_id, _job_id))
         return _job_id
 
-    async def set(self, key: str, value: str, ex: int | None = None) -> bool:
+    async def set(
+        self,
+        key: str,
+        value: str,
+        ex: int | None = None,
+        nx: bool = False,
+    ) -> bool:
+        if nx and key in self.kv:
+            return False
         self.kv[key] = value
         return True
+
+    async def get(self, key: str) -> str | None:
+        return self.kv.get(key)
 
     async def exists(self, key: str) -> int:
         return 1 if key in self.kv else 0
@@ -147,9 +158,112 @@ class TestWebApiAndDualStateCancel(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(dl_res.status_code, 200)
         self.assertIn("乾淨純文字測試內容", dl_res.text)
 
-        # 已完成任務再次取消應回傳 409 Conflict
         conflict_res = await self.client.post(f"/api/tasks/{task_id}/cancel")
         self.assertEqual(conflict_res.status_code, 409)
+
+    async def test_hacker_news_feed_sql_vs_redis_cache(self) -> None:
+        async with self.session_factory() as session:
+            session.add_all(
+                [
+                    HnStory(
+                        rank=1,
+                        story_id="101",
+                        title="Async Python Benchmark",
+                        url="https://example.com/hn1",
+                        points=256,
+                        comments_count=84,
+                        author="alice",
+                        batch_version=3,
+                    ),
+                    HnStory(
+                        rank=2,
+                        story_id="102",
+                        title="PostgreSQL vs Redis Under Load",
+                        url="https://example.com/hn2",
+                        points=190,
+                        comments_count=42,
+                        author="bob",
+                        batch_version=3,
+                    ),
+                ]
+            )
+            await session.commit()
+
+        # 1. 直擊 SQL 模式 (?use_cache=false)
+        sql_res = await self.client.get("/api/feed/hn?use_cache=false")
+        self.assertEqual(sql_res.status_code, 200)
+        sql_body = sql_res.json()
+        self.assertEqual(sql_body["source"], "postgresql")
+        self.assertEqual(sql_body["batch_version"], 3)
+        self.assertEqual(sql_body["count"], 2)
+
+        # 2. 啟用快取模式：首次 Cache Miss 從 SQL 回填 Redis，第二次直接命中 Redis 快取
+        miss_res = await self.client.get("/api/feed/hn?use_cache=true")
+        self.assertEqual(miss_res.status_code, 200)
+        self.assertEqual(miss_res.json()["source"], "postgresql_cache_miss")
+
+        hit_res = await self.client.get("/api/feed/hn?use_cache=true")
+        self.assertEqual(hit_res.status_code, 200)
+        hit_body = hit_res.json()
+        self.assertEqual(hit_body["source"], "redis_cache")
+        self.assertEqual(hit_body["batch_version"], 3)
+        self.assertEqual(hit_body["items"][0]["title"], "Async Python Benchmark")
+
+    async def test_btc_latest_and_candles_sql_vs_redis_cache(self) -> None:
+        t1 = datetime(2026, 12, 7, 4, 48, 0, tzinfo=timezone.utc)
+        t2 = datetime(2026, 12, 7, 4, 49, 0, tzinfo=timezone.utc)
+        async with self.session_factory() as session:
+            session.add_all(
+                [
+                    BtcCandle(
+                        bucket_time=t1,
+                        open=98000.0,
+                        high=98200.0,
+                        low=97900.0,
+                        close=98150.5,
+                        volume=12.5,
+                        exchange="kraken",
+                        fetched_at=t1,
+                    ),
+                    BtcCandle(
+                        bucket_time=t2,
+                        open=98150.5,
+                        high=98500.0,
+                        low=98100.0,
+                        close=98420.75,
+                        volume=18.2,
+                        exchange="kraken",
+                        fetched_at=t2,
+                    ),
+                ]
+            )
+            await session.commit()
+
+        # 1. /api/btc/latest 直擊 SQL
+        sql_latest = await self.client.get("/api/btc/latest?use_cache=false")
+        self.assertEqual(sql_latest.status_code, 200)
+        body = sql_latest.json()
+        self.assertEqual(body["source"], "postgresql")
+        self.assertEqual(body["price"], 98420.75)
+        self.assertEqual(body["exchange"], "kraken")
+
+        # 2. /api/btc/latest 啟用快取：首次 miss 回填，第二次 hit Redis
+        miss_latest = await self.client.get("/api/btc/latest?use_cache=true")
+        self.assertEqual(miss_latest.status_code, 200)
+        self.assertEqual(miss_latest.json()["source"], "postgresql_cache_miss")
+
+        hit_latest = await self.client.get("/api/btc/latest?use_cache=true")
+        self.assertEqual(hit_latest.status_code, 200)
+        self.assertEqual(hit_latest.json()["source"], "redis_cache")
+        self.assertEqual(hit_latest.json()["price"], 98420.75)
+
+        # 3. /api/btc/candles 回傳由舊到新的 K 線
+        candles_res = await self.client.get("/api/btc/candles?use_cache=false&limit=10")
+        self.assertEqual(candles_res.status_code, 200)
+        candles_body = candles_res.json()
+        self.assertEqual(candles_body["count"], 2)
+        self.assertEqual(candles_body["candles"][0]["close"], 98150.5)
+        self.assertEqual(candles_body["candles"][1]["close"], 98420.75)
 
 
 if __name__ == "__main__":

@@ -21,8 +21,8 @@ def get_engine() -> AsyncEngine:
         settings = get_settings()
         kwargs: dict[str, Any] = {"pool_pre_ping": True}
         if not settings.DATABASE_URL.startswith("sqlite"):
-            kwargs["pool_size"] = 10
-            kwargs["max_overflow"] = 20
+            kwargs["pool_size"] = settings.DB_POOL_SIZE
+            kwargs["max_overflow"] = settings.DB_MAX_OVERFLOW
         _engine = create_async_engine(settings.DATABASE_URL, **kwargs)
     return _engine
 
