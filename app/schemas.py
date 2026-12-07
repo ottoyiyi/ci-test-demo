@@ -107,6 +107,19 @@ class BtcCandlesResponse(BaseModel):
     candles: list[BtcCandleItem]
 
 
+class WorkerInfo(BaseModel):
+    worker_id: str
+    hostname: str | None = None
+    max_concurrent_pages: int | None = None
+    started_at: str | None = None
+    last_seen: str | None = None
+
+
+class WorkersStatusResponse(BaseModel):
+    online_count: int
+    workers: list[WorkerInfo]
+
+
 def serialize_btc_candle(row: BtcCandle) -> BtcCandleItem:
     return BtcCandleItem(
         candle_time=row.bucket_time,

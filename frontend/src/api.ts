@@ -4,6 +4,7 @@ import type {
   CrawlerTask,
   HnFeedResponse,
   TaskListResponse,
+  WorkersStatusResponse,
 } from './types';
 
 async function parseErrorDetail(res: Response): Promise<string> {
@@ -99,4 +100,14 @@ export async function fetchBtcCandles(
     throw new Error(await parseErrorDetail(res));
   }
   return (await res.json()) as BtcCandlesResponse;
+}
+
+export async function fetchWorkersStatus(): Promise<WorkersStatusResponse> {
+  const res = await fetch('/api/workers', {
+    headers: { Accept: 'application/json' },
+  });
+  if (!res.ok) {
+    throw new Error(await parseErrorDetail(res));
+  }
+  return (await res.json()) as WorkersStatusResponse;
 }

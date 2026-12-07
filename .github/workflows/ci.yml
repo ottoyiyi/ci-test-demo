@@ -1,4 +1,4 @@
-name: Crawler CI & Bombadil UI Test
+name: Platform CI & Bombadil UI Test
 
 on:
   push:

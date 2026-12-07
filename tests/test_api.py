@@ -44,6 +44,18 @@ class FakeArqPool:
     async def exists(self, key: str) -> int:
         return 1 if key in self.kv else 0
 
+    async def delete(self, key: str) -> int:
+        return 1 if self.kv.pop(key, None) is not None else 0
+
+    async def scan_iter(self, match: str = "*"):
+        prefix = match.rstrip("*")
+        for k in list(self.kv.keys()):
+            if k.startswith(prefix):
+                yield k
+
+    async def mget(self, keys: list[str]) -> list[str | None]:
+        return [self.kv.get(k) for k in keys]
+
     async def publish(self, channel: str, message: str) -> int:
         self.published.append((channel, message))
         return 1
@@ -264,6 +276,16 @@ class TestWebApiAndDualStateCancel(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(candles_body["count"], 2)
         self.assertEqual(candles_body["candles"][0]["close"], 98150.5)
         self.assertEqual(candles_body["candles"][1]["close"], 98420.75)
+
+    async def test_online_workers_endpoint(self) -> None:
+        self.fake_redis.kv["worker:alive:worker-1"] = '{"worker_id":"worker-1","hostname":"w1","max_concurrent_pages":5}'
+        self.fake_redis.kv["worker:alive:worker-2"] = '{"worker_id":"worker-2","hostname":"w2","max_concurrent_pages":5}'
+
+        res = await self.client.get("/api/workers")
+        self.assertEqual(res.status_code, 200)
+        body = res.json()
+        self.assertEqual(body["online_count"], 2)
+        self.assertEqual([w["worker_id"] for w in body["workers"]], ["worker-1", "worker-2"])
 
 
 if __name__ == "__main__":

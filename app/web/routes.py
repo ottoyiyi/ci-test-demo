@@ -25,6 +25,7 @@ from app.redis_ops import (
     get_btc_cached_candles,
     get_btc_cached_latest,
     get_hn_cached_feed,
+    list_online_workers,
     publish_cancel_signal,
     publish_update_event,
     set_btc_cached_candles,
@@ -42,6 +43,8 @@ from app.schemas import (
     TaskCreateRequest,
     TaskListResponse,
     TaskResponse,
+    WorkerInfo,
+    WorkersStatusResponse,
     has_any_active_task,
     is_safe_existing_output_file,
     serialize_btc_candle,
@@ -102,6 +105,15 @@ async def stream_update_events(
             "X-Accel-Buffering": "no",
         },
     )
+
+
+@router.get("/workers", response_model=WorkersStatusResponse)
+async def get_online_workers(
+    arq_pool: ArqRedis = Depends(get_arq_pool),
+) -> WorkersStatusResponse:
+    raw_workers = await list_online_workers(arq_pool)
+    items = [WorkerInfo(**w) for w in raw_workers if w.get("worker_id")]
+    return WorkersStatusResponse(online_count=len(items), workers=items)
 
 
 @router.get("/health")

@@ -4,6 +4,7 @@ import {
   createCrawlerTask,
   fetchHnFeed,
   fetchTasks,
+  fetchWorkersStatus,
   getTaskDownloadUrl,
 } from './api';
 import {
@@ -62,6 +63,7 @@ export function App() {
   const [hnFeed, setHnFeed] = useState<HnFeedResponse | null>(null);
   const [loadingHn, setLoadingHn] = useState(true);
   const [hnError, setHnError] = useState<string | null>(null);
+  const [onlineWorkers, setOnlineWorkers] = useState<number | null>(null);
 
   const sseConnected = useSseConnected();
 
@@ -94,10 +96,24 @@ export function App() {
     }
   }, []);
 
+  const loadWorkers = useCallback(async () => {
+    try {
+      const data = await fetchWorkersStatus();
+      setOnlineWorkers(data.online_count);
+    } catch {
+      // Ignore transient errors while checking online workers
+    }
+  }, []);
+
   // 初次載入
   useEffect(() => {
     void loadTasks();
-  }, [loadTasks]);
+    void loadWorkers();
+    const timer = window.setInterval(() => {
+      void loadWorkers();
+    }, 20_000);
+    return () => window.clearInterval(timer);
+  }, [loadTasks, loadWorkers]);
 
   const loadHnFeed = useCallback(async (useCacheFlag: boolean) => {
     setLoadingHn(true);
@@ -122,14 +138,16 @@ export function App() {
     });
   }, [hnUseCache, loadHnFeed]);
 
-  // 訂閱 SSE 即時任務狀態更新；僅在 SSE 斷線且有活躍任務時退回 2.5 秒輪詢備援
+  // 訂閱 SSE 即時任務與 Worker 狀態更新；僅在 SSE 斷線且有活躍任務時退回 2.5 秒輪詢備援
   useEffect(() => {
     return subscribeServerEvents((event) => {
       if (event.type === 'task') {
         void loadTasks();
+      } else if (event.type === 'workers') {
+        void loadWorkers();
       }
     });
-  }, [loadTasks]);
+  }, [loadTasks, loadWorkers]);
 
   useEffect(() => {
     if (!hasActiveTasks || sseConnected) {
@@ -259,24 +277,36 @@ export function App() {
     <main className="app-shell">
       <header className="app-header">
         <div>
-          <h1>Playwright 非同步純文字爬蟲系統</h1>
+          <h1>容器化任務排程與即時數據看板</h1>
           <p className="subtitle">
-            前後端非阻塞佇列 · 佇列中與執行中即時取消 · 隔離 Context 與串流純文字輸出
+            前後端分離 · 可擴充 Worker 任務層 · Redis 佇列 / 快取 / Pub-Sub · SSE 即時同步
           </p>
         </div>
-        <div className="polling-indicator">
-          <span
-            className={
-              sseConnected || hasActiveTasks ? 'status-dot active' : 'status-dot idle'
-            }
-          />
-          <span>
-            {sseConnected
-              ? 'SSE 即時推播已連線（SQL / Redis 更新自動同步）'
-              : hasActiveTasks
-                ? 'SSE 重連中 · 暫以每 2.5 秒輪詢備援'
-                : 'SSE 連線中…'}
-          </span>
+        <div className="header-badges">
+          <div className="polling-indicator" id="worker-count-badge">
+            <span
+              className={
+                (onlineWorkers ?? 0) > 0 ? 'status-dot active' : 'status-dot idle'
+              }
+            />
+            <span>
+              線上 Worker：<strong>{onlineWorkers ?? '…'}</strong> 台
+            </span>
+          </div>
+          <div className="polling-indicator">
+            <span
+              className={
+                sseConnected || hasActiveTasks ? 'status-dot active' : 'status-dot idle'
+              }
+            />
+            <span>
+              {sseConnected
+                ? 'SSE 即時推播已連線（SQL / Redis 更新自動同步）'
+                : hasActiveTasks
+                  ? 'SSE 重連中 · 暫以每 2.5 秒輪詢備援'
+                  : 'SSE 連線中…'}
+            </span>
+          </div>
         </div>
       </header>
 
@@ -284,8 +314,8 @@ export function App() {
 
       <section className="card">
         <div className="card-title-row">
-          <h2>新增爬蟲任務</h2>
-          <span className="hint-text">支援單筆新增或直接貼上多行網址</span>
+          <h2>派發背景瀏覽器任務（示範模組：批次網頁純文字擷取）</h2>
+          <span className="hint-text">提交後立即進入 Redis 佇列由獨立 Worker 消化，支援一次貼上多行網址</span>
         </div>
 
         <form onSubmit={handleSubmit} className="url-form">
@@ -341,7 +371,7 @@ export function App() {
               disabled={submitting}
               id="btn-submit-task"
             >
-              {submitting ? '送出中…' : '提交背景爬蟲任務'}
+              {submitting ? '派發中…' : '派發背景任務'}
             </button>
           </div>
         </form>
@@ -349,7 +379,7 @@ export function App() {
 
       <section className="card">
         <div className="card-title-row">
-          <h2>任務狀態看板 ({tasks.length})</h2>
+          <h2>任務排程狀態看板 ({tasks.length})</h2>
           <button
             type="button"
             className="btn btn-ghost btn-sm"

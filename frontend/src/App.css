@@ -41,6 +41,13 @@ body {
   color: #4b5563;
 }
 
+.header-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
 .polling-indicator {
   display: inline-flex;
   align-items: center;

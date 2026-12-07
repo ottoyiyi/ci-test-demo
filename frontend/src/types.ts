@@ -86,6 +86,19 @@ export interface BtcCandlesResponse {
   candles: BtcCandleItem[];
 }
 
+export interface WorkerInfo {
+  worker_id: string;
+  hostname?: string | null;
+  max_concurrent_pages?: number | null;
+  started_at?: string | null;
+  last_seen?: string | null;
+}
+
+export interface WorkersStatusResponse {
+  online_count: number;
+  workers: WorkerInfo[];
+}
+
 export const ACTIVE_STATUSES: ReadonlySet<TaskStatus> = new Set([
   'PENDING',
   'RUNNING',

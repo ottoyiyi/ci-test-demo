@@ -46,7 +46,7 @@ async def lifespan(app: FastAPI):
 
 def create_app(enable_lifespan: bool = True) -> FastAPI:
     application = FastAPI(
-        title="Async Playwright Plain-Text Crawler",
+        title="Containerized Browser-Task & Real-Time Data Platform",
         version="2.0.0",
         lifespan=lifespan if enable_lifespan else None,
     )
